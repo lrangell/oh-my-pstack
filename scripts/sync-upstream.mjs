@@ -33,6 +33,7 @@ function hash(value) {
 export function normalizeContent(source) {
   return source
     .replaceAll("~/.cursor/rules/pstack-models.mdc", "$PSTACK_CONFIG (or .pstack/config.md)")
+    .replaceAll("~/.cursor/projects/", "~/.omp/agent/sessions/")
     .replaceAll(".cursor/skills/", "skills/")
     .replaceAll(".cursor/plugins/", "plugins/")
     .replaceAll("subagent_type:", "role:")

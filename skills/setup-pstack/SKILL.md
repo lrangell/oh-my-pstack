@@ -1,179 +1,80 @@
 ---
 name: setup-pstack
-description: Configure which host-supported roles or models pstack uses per workflow role. Detects the live host inventory and writes portable project-local configuration. Use for /setup-pstack, "configure pstack models", or changing pstack's role choices.
+description: Configure which models pstack uses per role and at what reasoning budget. Detects your available models and writes an always-applied rule that overrides the skill defaults. Use for /setup-pstack, "configure pstack models", "pstack budget", or changing pstack's model choices.
 ---
 
 # Setup pstack
 
-Follow the [portable runtime contract](../pstack-pi/references/runtime.md) throughout this setup.
-
-Write the optional pstack configuration at `$PSTACK_CONFIG` when that variable is set; otherwise use `.pstack/config.md` in the current project. This is an override layer, not a requirement. Never write to a vendor-specific home directory.
+Write `$PSTACK_CONFIG (or .pstack/config.md)`, an always-applied rule that sets pstack's model per role.
 
 ## Steps
 
-Model discovery and model assignment are different capabilities. A model listed by
-`pi --list-models` is available to the current Pi process, but that does not mean a
-workflow can send work to it. Per-role assignment also requires a host task or
-subagent facility that accepts a model choice. Native Pi intentionally does not
-include subagents. Do not claim that a role was assigned when that facility is
-absent.
+### 1. Detect available models
 
-### Pi delegation prerequisite
-
-For native Pi, recommend the maintained `pi-subagents` package when the user wants
-parallel workers or per-role models:
-
-```bash
-pi install npm:pi-subagents
-```
-
-Tell the user to restart Pi after installation, then run `/subagents-doctor`.
-Continue setup only when the `subagent` tool and the expected agents are visible.
-The package supplies the delegation facility; it does not choose pstack's model
-policy by itself.
-
-### OpenCode delegation prerequisite
-
-OpenCode has its own native primary and subagent agents. Do not install
-`pi-subagents` or write Pi-specific settings when the current host is OpenCode.
-Use the agents and concrete `provider/model-id` choices reported by OpenCode, and
-keep their model configuration in the host's `opencode.json` or
-`opencode.jsonc`. If OpenCode does not expose a usable subagent, report that
-limitation instead of substituting a Pi-specific mechanism.
-
-### 1. Detect available choices
-
-Detect both of these independently:
-
-1. The model IDs the current host actually exposes.
-2. Whether the current host exposes a task or subagent facility that can select a
-   model for each child.
-
-For Pi, `pi --list-models` is the model inventory and the `provider/model-id` form
-is the concrete value to record. With `pi-subagents` installed, the `subagent`
-tool and `/subagents-doctor` establish the delegation inventory. The live host
-inventory is authoritative. Never copy a vendor slug from prose or guess that a
-model is available.
-
-If the host has a task facility but cannot enumerate models, use only a host role
-mapping that the facility documents. Do not ask the user to invent a raw slug.
-`inherit-parent` is valid only when the host can pass the current model to a child.
+Enumerate the model slugs you can pass to a `Task` subagent in this session. That is the dependable source. If Cursor also exposes a models API or CLI that lists the user's entitled models, prefer it for completeness. If you cannot detect any, ask the user to paste the slugs they have access to. Never write a real slug you have not confirmed is available. The aliases `inherit-parent` and `auto` are always valid even though they are not detected slugs.
 
 ### 2. Load current state
 
-Read the selected configuration path when it exists and treat its concrete values
-as current choices. If it contains only portable role aliases from a host without
-per-child delegation, treat those aliases as stale inactive state and start from
-the detected models instead of carrying them into Pi's agent overrides.
+The default role-to-model mapping is the rule shape shown in step 5 below. If `$PSTACK_CONFIG (or .pstack/config.md)` already exists, read it and treat its `# budget` line and its role values as the current choices. Otherwise start from those defaults. A line whose role is not in step 5, such as `hardest tasks`, `architect runners`, `reflect tooling`, or `why investigators`, is from a retired role. Drop it.
 
-### 3. Map and confirm
+Older defaults put another Gemini model, then `gemini-4-neon-high`, in the panel seat. So in any rule, a `gemini-4-neon-high` entry, or a `gemini-4-*` entry other than `gemini-4-neon-*`, in a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`) is an old default. Each one becomes `gemini-4-neon-xhigh`. A Gemini 4 Neon entry at any other level is the user's choice and stays. Tell the user which entries you replaced.
 
-If both model inventory and per-child model selection are available, show every
-workflow role with its current concrete `provider/model-id` choice. Mark an
-explicit model absent from the live inventory as needing a replacement. Ask the
-user to accept or change the choices, offering only detected model IDs and
-`inherit-parent` when supported. Use the host's structured interaction tool when
-available; otherwise ask one focused question in normal conversation.
+A rule without the `# defaults: 3` line comes from an older setup. That setup wrote a line for every role, so some of its values are old defaults, not choices. Before step 3, replace these values:
 
-If the host exposes models but no task or subagent facility, stop model mapping
-with an explicit capability report. For native Pi, recommend
-`pi install npm:pi-subagents`, a restart, and `/subagents-doctor`. For OpenCode,
-explain that its native agents are not visible or configured and point the user
-to the host's agent configuration. For any other host, name the missing
-capability without proposing a vendor-specific substitute. Say that no pstack
-role can receive a different model in this session and do not present the
-portable defaults as an assignment or overwrite an existing role configuration
-with inactive aliases.
+- An `arena cross-judge pool` list of exactly one `claude-fable-*` entry, one `claude-opus-*` entry, and one `gemini-*` entry, in any order, takes the role's step 5 list. Fable and Opus are one vendor, so the Fable entry could judge only where the Opus entry also could.
+- A `# budget: unlimited` line becomes `large`, because no role runs above `xhigh`.
+- If the rule has no `# defaults: 2` line either, an old slug is one that matches `grok-*`. An old slug in `feature, refactoring`, `bug-fix`, `perf-issue`, `hillclimb`, or `swarm workers` takes the role's step 5 default. In a panel role (`arena runners`, `arena cross-judge pool`, `interrogate reviewers`), a list of exactly one `claude-opus-*` entry and one old slug, in either order, takes the role's step 5 list. In any other list, each old slug becomes `claude-opus-5-5-high-fast`.
 
-For panel roles (`how critics`, `arena runners`, `arena cross-judge pool`, `architect runners`, and `interrogate reviewers`), one child runs per entry, so list length controls fan-out. Prefer diversity for judgment-sensitive panels. `swarm workers` is the default choice for every worker unless a race assigns a different choice per arm.
+Every other value is the user's choice and stays, including an old slug in any other role and every `inherit-parent` or `auto` value. Tell the user which values you replaced.
+
+### 3. Budget, map, and confirm
+
+**(a) Ask for a budget.** Prefer structured interaction tool over free text. Offer these three options with these exact labels, and name the current budget when the rule records one. With no rule, say that `large` matches the skill defaults.
+
+- `large — xhigh reasoning`
+- `medium — high reasoning`
+- `small — medium reasoning`
+
+**(b) Apply it.** Build the working table from the skill defaults, and on a re-run keep any role you changed by family, list, or alias (`inherit-parent`, `auto`). Families are the ones Phase A of the **arena** skill defines, so Fable is its own family. Each role has a target effort, which is its default's effort moved by the budget. `large` keeps it, `medium` lowers it one step, and `small` lowers it two steps, on the ladder `xhigh` > `high` > `medium` > `low`. No role runs above `xhigh`, and a target at the bottom of the ladder stays there. Most defaults are at `xhigh`, and each budget label names where those land. Set the effort token of every real slug in the role, panel entries included, to the role's target. The effort token is the last token, or the one before a trailing `fast`. If the result is not a detected slug, use the same family's detected slug with the highest effort at or below the target, else mark the role as needing a choice. `inherit-parent` and `auto` do not change. So `medium` turns `claude-opus-5-5-xhigh-fast` into `claude-opus-5-5-high-fast` and `claude-opus-5-5-high-fast` into `claude-opus-5-5-medium-fast`, and `small` turns them into `claude-opus-5-5-medium-fast` and `claude-opus-5-5-low-fast`. Opus 5.5 always runs its `-fast` slug, so every Opus 5.5 value ends in `-fast`. Fable 5.2 and Gemini have no fast slug, so never write one. Gemini 4 Neon slugs run from `low` to `xhigh` with no `max` or `fast` slug, so its seat runs at `gemini-4-neon-xhigh`, its top slug. A Gemini 4 Neon entry in a panel role takes its own target, `xhigh` moved by the budget, so `large` keeps `gemini-4-neon-xhigh`, `medium` writes `gemini-4-neon-high`, and `small` writes `gemini-4-neon-medium`.
+
+**(c) Show the roles and confirm.** Show every role with its model, marking any real slug not in the detected set as needing a choice. Also list each line step 2 dropped. Ask whether to accept as-is or change specific roles, offering the detected models at `xhigh` or below plus `inherit-parent` and `auto` (both mean: this role runs on the parent chat model, which is how Auto users stay on Auto) as the options. Prefer structured interaction tool over free text. For panel roles (arena runners, interrogate reviewers) the value is a list, and one subagent runs per entry, alias entries included, so the list length sets the count. `arena cross-judge pool` is also a list, but Arena runs one judge. It tries only values from a vendor other than the parent's, in list order, so order it by preference. Fable and the other Claude models are one vendor. An `inherit-parent` or `auto` value never judges. `swarm workers` is the default model for every worker unless a race or comparison assigns another model per arm.
 
 ### 4. Validate
 
-Every explicit model written must be present in the detected host inventory.
-Role aliases pass only when the host task facility documents those aliases.
-`inherit-parent` passes only when the host can pass the current model to a child. If
-a selected explicit model is unavailable, stop and ask for a replacement. Never
-write a configuration that requires another host.
+Every real slug written must be in the detected set and at `xhigh` or below. `inherit-parent` and `auto` always pass. If a chosen real slug is not available, stop and ask again.
 
-### 5. Write the configuration
+### 5. Write the rule
 
-When the host supports per-child selection, create the parent directory when
-needed and overwrite the selected file so re-runs remain idempotent. Use concrete
-detected model IDs in this shape. Replace every placeholder with a model the
-current host reported, and use `inherit-parent` only when the host supports it:
+Write `$PSTACK_CONFIG (or .pstack/config.md)` with `alwaysApply: true`, the `# defaults: 3` line, a `# budget` line with the chosen label and the effort that label names, and one line per role, using the same labels poteto-mode uses. Overwrite the whole file so re-runs stay idempotent. Shape:
 
-```md
-# pstack role and model configuration
-# Values are concrete provider/model-id choices confirmed by the host.
-feature, refactoring: <implementer-model>
-bug-fix: <reviewer-model>
-perf-issue: <reviewer-model>
-hillclimb: <implementer-model>
-judgment and prose: <reviewer-model>
-hardest tasks: inherit-parent
-how explorer: <explorer-model>
-how explainer: <synthesizer-model>
-how critics: <reviewer-model>, <planner-model>, <designer-model>, inherit-parent
-why investigators: <researcher-model>
-why synthesizer: <synthesizer-model>
-reflect tooling: <researcher-model>
-reflect judgment: <reviewer-model>
-reflect divergent: <designer-model>
-reflect synthesizer: <synthesizer-model>
-arena runners: <designer-model>, <planner-model>, <implementer-model>, inherit-parent
-arena cross-judge pool: <reviewer-model>, <planner-model>, <designer-model>, inherit-parent
-swarm workers: <implementer-model>
-architect runners: <designer-model>, <planner-model>, <reviewer-model>, inherit-parent
-interrogate reviewers: <reviewer-model>, <planner-model>, <designer-model>, inherit-parent
 ```
-
-For Pi with `pi-subagents`, also preserve unrelated keys and update the project's
-`.pi/settings.json` with the concrete model assignments for the discovered
-subagent names. Use this mapping unless the user chooses different agents:
-
-| pstack role | pi-subagents agent |
-| --- | --- |
-| `explorer`, `watcher` | `scout` |
-| `researcher` | `researcher` |
-| `implementer`, `mechanical` | `worker` |
-| `reviewer` | `reviewer` |
-| `planner`, `designer`, `synthesizer` | `oracle` |
-| `owner` | `delegate` |
-
-Write the selected IDs under `subagents.agentOverrides.<agent>.model`:
-
-```json
-{
-  "subagents": {
-    "agentOverrides": {
-      "scout": { "model": "<explorer-model>" },
-      "researcher": { "model": "<researcher-model>" },
-      "worker": { "model": "<implementer-model>" },
-      "reviewer": { "model": "<reviewer-model>" },
-      "oracle": { "model": "<planner-model>" },
-      "delegate": { "model": "<owner-model>" }
-    }
-  }
-}
+---
+description: pstack per-role model choices (overrides skill defaults)
+alwaysApply: true
+---
+# pstack model configuration. One line per role. Delete a line to fall back to the skill default.
+# `inherit-parent` or `auto` as a value: the role runs on the parent chat model (omit Task `model` and spawn `generalPurpose`). Alias entries in a panel list still count toward its fan-out.
+# defaults: 3
+# budget: large (xhigh)
+feature, refactoring: claude-opus-5-5-xhigh-fast
+bug-fix: claude-opus-5-5-xhigh-fast
+perf-issue: claude-opus-5-5-xhigh-fast
+hillclimb: claude-opus-5-5-xhigh-fast
+judgment and prose: claude-opus-5-5-xhigh-fast
+arena runners: claude-fable-5-2-high, claude-opus-5-5-high-fast, gemini-4-neon-xhigh
+arena cross-judge pool: claude-opus-5-5-high-fast, gemini-4-neon-xhigh
+swarm workers: claude-opus-5-5-high-fast
+interrogate reviewers: claude-fable-5-2-high, claude-opus-5-5-high-fast, gemini-4-neon-xhigh
 ```
-
-For OpenCode, do not write `.pi/settings.json`. Keep the concrete model choices in
-the user's existing `opencode.json` or `opencode.jsonc`, and use the live
-OpenCode agent names in the pstack role map. Preserve unrelated configuration.
 
 ### 6. Confirm
 
-If a concrete configuration was written, tell the user the exact path and list
-the model IDs assigned to each role family. For Pi, name both `.pstack/config.md`
-and `.pi/settings.json`, and tell the user to run `/subagents-models` to inspect
-the live mapping. For OpenCode, name the `opencode.json` or `opencode.jsonc`
-path used. State that configuration does not create models, child agents,
-permissions, or delegation facilities.
-
-If the host lacks per-child model selection, report that no role configuration was
-written or activated. Tell the user which model is active and how to switch the
-single Pi session model.
+Tell the user the rule was written and that it applies to new sessions. Re-running this skill updates it.
 
 ### 7. Offer a verification skill (optional)
 
-Check whether the project has a way to drive the real app for proof, such as a `verify-*` skill or an existing harness. If not, offer once to invoke the sibling **create-verification-skill** skill. On no, move on without pushing.
+Check whether the project has a way to drive the real app for proof (a `verify-*` skill, or an existing harness). If not, offer once: "want a project-local verification skill, so agents can drive the app the way a user does and prove changes work? I can generate one with /create-verification-skill." On yes, invoke `/create-verification-skill` (resolves wherever pstack is installed: workspace, user, or plugin). On no, move on without pushing.
+
+### 8. Offer a formal verification skill (optional)
+
+Check whether the project already has a formal verification skill (a project skill that runs a model checker, a proof, or another verifier against the code). If not, offer once: "want a formal verification skill, so agents can prove a key property of your code holds in every case in scope, not only the cases tests reach? I can generate one with /create-formal-verification-skill." On yes, invoke `/create-formal-verification-skill` (resolves wherever pstack is installed: workspace, user, or plugin). On no, move on without pushing.
