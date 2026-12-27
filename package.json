@@ -33,6 +33,7 @@
   "files": [
     "skills",
     "agents",
+    "docs",
     "scripts",
     "README.md",
     "LICENSE",
