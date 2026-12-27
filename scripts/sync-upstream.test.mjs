@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 
-import { isProtectedPath, normalizeContent } from "./sync-upstream.mjs";
+import { isProtectedPath, normalizeContent, normalizeFile } from "./sync-upstream.mjs";
 
 test("normalization removes the supported Cursor runtime bindings", () => {
   const source = [
@@ -20,6 +20,16 @@ test("normalization removes the supported Cursor runtime bindings", () => {
   assert.doesNotMatch(normalized, /~\/\.cursor\/|AskQuestion|claude-fable/u);
   assert.match(normalized, /\$PSTACK_CONFIG/u);
   assert.match(normalized, /host task runner/u);
+});
+
+test("poteto-mode subagents section delegates to pstack-pi without Cursor bindings", () => {
+  const rendered = normalizeFile(
+    "skills/poteto-mode/SKILL.md",
+    "## Autonomy\n\nGo.\n\n## Subagents\n\nUse generalPurpose and run_in_background: true with claude-opus-5-5-xhigh-fast.\n\n## Playbooks\n\nList.\n",
+  );
+  assert.match(rendered, /pstack-pi/u);
+  assert.doesNotMatch(rendered, /claude-opus-5-5-xhigh-fast|claude-fable-5-2-high|gemini-4-neon-xhigh/u);
+  assert.match(rendered, /## Playbooks/u);
 });
 
 test("protected paths remain outside automatic upstream ownership", () => {

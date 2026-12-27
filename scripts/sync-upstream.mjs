@@ -41,10 +41,34 @@ export function normalizeContent(source) {
     .replaceAll('environment: "cloud"', "environment: host-managed")
     .replaceAll("environment: 'cloud'", "environment: host-managed")
     .replaceAll("claude-fable-5-thinking-max", "host-configured role/model")
+    .replaceAll("claude-fable-5-2-high", "host-configured role/model")
+    .replaceAll("claude-opus-5-5-xhigh-fast", "host-configured role/model")
+    .replaceAll("claude-opus-5-5-high-fast", "host-configured role/model")
+    .replaceAll("gemini-4-neon-xhigh", "host-configured role/model")
     .replaceAll("gpt-5.6-sol-max", "host-configured role/model")
     .replaceAll("grok-4.6-fast-xhigh", "host-configured role/model")
     .replaceAll("claude-opus-5-thinking-xhigh", "host-configured role/model")
     .replaceAll(/\bTask (?:subagent|tool)\b/g, "host task runner");
+}
+
+const OMP_SUBAGENTS_SECTION = `## Subagents
+
+Delegate subagent execution, canonical role mapping, batching, isolation, follow-ups, and model routing to the \`pstack-pi\` skill. Do not pass Cursor-specific \`subagent_type\`, \`generalPurpose\`, \`run_in_background\`, or raw Cursor model slugs; use the live host's \`task\` tool and configured role routing.
+
+You own every subagent's work. Review the diff and write your own summary.
+
+**Fresh subagents by default.** Give a fix round, a follow-up, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. Resume an existing subagent only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.
+`;
+
+export function normalizeFile(destinationKey, source) {
+  let content = normalizeContent(source);
+  if (destinationKey === "skills/poteto-mode/SKILL.md") {
+    content = content.replace(
+      /## Subagents\n[\s\S]*?(?=\n## )/u,
+      OMP_SUBAGENTS_SECTION,
+    );
+  }
+  return content;
 }
 
 export function isProtectedPath(path) {
@@ -159,7 +183,7 @@ async function applyUpdate(lock, sourceRoot, commit, dryRun) {
       );
       const destinationKey = relative(root, destination);
       if (isProtectedPath(destinationKey)) continue;
-      const next = normalizeContent(await readFile(sourceFile, "utf8"));
+      const next = normalizeFile(destinationKey, await readFile(sourceFile, "utf8"));
       let current = null;
       try {
         current = await readFile(destination, "utf8");
